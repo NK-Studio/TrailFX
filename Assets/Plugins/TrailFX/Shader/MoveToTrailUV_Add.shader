@@ -20,16 +20,30 @@ Shader "Universal Render Pipeline/TrailFX/MoveToTrailUV_Add"
     {
         Tags
         {
-            "RenderType" = "Transparent" "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent"
+            "RenderType" = "Transparent"
+            "Queue" = "Transparent"
+            "RenderPipeline" = "UniversalPipeline"
+            "UniversalMaterialType" = "Unlit"
+            "IgnoreProjector" = "True"
+            "PreviewType" = "Plane"
         }
+        LOD 100
+
         Blend One One // Additive
         ZWrite Off
 
         Pass
         {
+            Name "Unlit"
+
             HLSLPROGRAM
+            #pragma target 2.0
             #pragma vertex vert
             #pragma fragment frag
+
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             struct Attributes
@@ -37,14 +51,18 @@ Shader "Universal Render Pipeline/TrailFX/MoveToTrailUV_Add"
                 float4 positionOS : POSITION;
                 float2 uv : TEXCOORD0;
                 half4 color : COLOR;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct Varyings
             {
+                float4 positionHCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float2 uvOrigin : TEXCOORD1; // 원래 UV
-                float4 positionHCS : SV_POSITION;
+                half fogFactor : TEXCOORD2;
                 half4 color : COLOR;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
             TEXTURE2D(_MainTex);
@@ -54,34 +72,43 @@ Shader "Universal Render Pipeline/TrailFX/MoveToTrailUV_Add"
             SAMPLER(sampler_TintTex);
 
             CBUFFER_START(UnityPerMaterial)
-                half4 _MainTex_ST;
+                float4 _MainTex_ST;
                 half _MainTexVFade;
                 half _MainTexVFadePow;
                 half _MainTexPow;
                 half _MainTexMultiplier;
                 half _Multiplier;
-                half _MainScrollSpeedU;
-                half _MainScrollSpeedV;
+                float _MainScrollSpeedU;
+                float _MainScrollSpeedV;
 
                 // MoveToMaterialUV 스크립트에서 전달받는 UV 스크롤 값.
                 // 프로퍼티에는 일부러 넣지 않음. 프로퍼티에 넣을 경우 에디터에서 미리보기로 전달되는 값들이 계속 재질 버전 변경으로 인식되어서 프로퍼티 없이 작동하는 방식으로 제작
-                half _MoveToMaterialUV;
+                float _MoveToMaterialUV;
             CBUFFER_END
 
             Varyings vert(Attributes IN)
             {
-                Varyings o;
-                o.positionHCS = TransformObjectToHClip(IN.positionOS.xyz);
+                Varyings o = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_TRANSFER_INSTANCE_ID(IN, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
+                VertexPositionInputs vertexInput = GetVertexPositionInputs(IN.positionOS.xyz);
+                o.positionHCS = vertexInput.positionCS;
                 o.uv = TRANSFORM_TEX(IN.uv, _MainTex);
                 o.uv.x -= frac(_Time.x * _MainScrollSpeedU) + _MoveToMaterialUV;
                 o.uv.y -= frac(_Time.x * _MainScrollSpeedV);
                 o.uvOrigin = IN.uv;
                 o.color = IN.color;
+                o.fogFactor = ComputeFogFactor(vertexInput.positionCS.z);
                 return o;
             }
 
             half4 frag(Varyings IN) : SV_Target
             {
+                UNITY_SETUP_INSTANCE_ID(IN);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(IN);
+
                 half4 mainTex = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, IN.uv);
 
                 // 메인 텍스쳐 가공
@@ -101,10 +128,13 @@ Shader "Universal Render Pipeline/TrailFX/MoveToTrailUV_Add"
 
                 half intensityHigh = max(1, intensity); // 1보다 작으면 1로 되고 1보다 크면 intensity 값을 사용 (1보다 큰 값은 HDR로 뻥튀기)
                 col.rgb *= intensityHigh * IN.color.rgb;
+
+                // Additive 블렌딩은 안개 속에서 검은색(=기여 없음)으로 사라져야 한다.
+                col.rgb = MixFogColor(col.rgb, half3(0, 0, 0), IN.fogFactor);
                 return col;
-                //return half4(_MoveToMaterialUV,_MoveToMaterialUV,_MoveToMaterialUV,1);
             }
             ENDHLSL
         }
     }
+    FallBack "Hidden/Universal Render Pipeline/FallbackError"
 }

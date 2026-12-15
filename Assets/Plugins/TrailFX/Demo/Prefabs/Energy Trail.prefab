@@ -1228,7 +1228,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 12
+      scalar: 16.666666
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -1683,7 +1683,7 @@ ParticleSystem:
         ctime6: 0
         ctime7: 0
         atime0: 0
-        atime1: 1406
+        atime1: 32768
         atime2: 65535
         atime3: 0
         atime4: 0
